@@ -1,6 +1,7 @@
 #include <SDL2/SDL.h>
 #include <GL/glew.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -39,7 +40,7 @@ static std::string read_file(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-
+#ifndef CUDA_ENABLED
 static GLuint load_texture(const std::string& path) {
     int w, h, channels;
     stbi_set_flip_vertically_on_load(1);
@@ -80,6 +81,7 @@ static GLuint load_texture(const std::string& path) {
         stbi_image_free(data);
     return tex;
 }
+#endif
 
 static void check_gl(const char* stage) {
     GLenum err = glGetError();
@@ -184,6 +186,9 @@ int main(int argc, char** argv) {
     const int texW = 1024, texH = 1024;
     CudaInteropTexture cudaTex = create_interop_texture(texW, texH);
     texture = cudaTex.glTex;
+    int cudaEffect = 0;
+    float cudaIntensity = 1.0f;
+    bool cudaEnabled = true;
     std::cout << "CUDA procedural texture: " << texW << "x" << texH << std::endl;
 #else
     std::string texturePath = (argc > 1) ? argv[1] : "texture.png";
@@ -264,12 +269,19 @@ int main(int argc, char** argv) {
     input.bindKey(SDLK_ESCAPE, [&]() { SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q); });
     input.bindScroll([&](float dy) { camera.zoom(-dy * 0.5f); });
     input.bindDropFile([&](const std::string& path) {
+#ifdef CUDA_ENABLED
+        HostImage img = load_image_rgba(path);
+        if (img.valid()) {
+            upload_input_image(cudaTex, img.pixels.data(), img.width, img.height);
+            std::cout << "Dropped -> CUDA: " << path << " (" << img.width << "x" << img.height << ")" << std::endl;
+        }
+#else
         GLuint newTex = load_texture(path);
         if (newTex) {
             glDeleteTextures(1, &texture);
             texture = newTex;
-            std::cout << "Dropped texture: " << path << std::endl;
         }
+#endif
     });
 
     // ---------- Lighting ----------
@@ -377,7 +389,7 @@ int main(int argc, char** argv) {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
 
-            float finalAlpha = 0.5f * shadowIntensity * (1.0f - sphereAlpha * 0.7f);
+            float finalAlpha = std::min(1.0f, 1.2f * shadowIntensity * (1.0f - sphereAlpha * 0.5f));
 
             shadowShader.use();
             shadowShader.setMat4("uView", glm::value_ptr(view));
@@ -399,7 +411,8 @@ int main(int argc, char** argv) {
         }
 
 #ifdef CUDA_ENABLED
-        update_interop_texture(cudaTex, elapsed);
+        if (cudaEnabled)
+            update_interop_texture(cudaTex, elapsed, cudaEffect, cudaIntensity, cudaTex.d_inputImage != nullptr);
 #endif
 
         // --- Sphere ---
@@ -501,7 +514,15 @@ int main(int argc, char** argv) {
 #ifdef CUDA_ENABLED
         ImGui::Separator();
         ImGui::Text("CUDA");
-        ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), "Procedural texture (GPU)");
+        ImGui::Checkbox("CUDA Processing", &cudaEnabled);
+        ImGui::SameLine();
+        ImGui::TextColored(cudaEnabled ? ImVec4(0.2f, 0.8f, 0.2f, 1) : ImVec4(0.6f, 0.2f, 0.2f, 1),
+                           cudaEnabled ? "ON" : "OFF");
+        const char* effects[] = { "None", "Grayscale", "Sepia", "Invert", "Pixelate", "Wave" };
+        ImGui::Combo("Effect", &cudaEffect, effects, IM_ARRAYSIZE(effects));
+        if (cudaEffect > 0)
+            ImGui::SliderFloat("Intensity", &cudaIntensity, 0.0f, 1.0f);
+        ImGui::Text("Input: %s", cudaTex.d_inputImage ? "loaded" : "procedural");
 #endif
         ImGui::Separator();
         ImGui::Text("Scene");

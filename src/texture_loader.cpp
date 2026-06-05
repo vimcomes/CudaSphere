@@ -5,6 +5,8 @@
 
 #include <cuda_gl_interop.h>
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -192,7 +194,31 @@ void destroy_cuda_texture(CudaTexture& tex) {
     }
 }
 
-extern "C" void launch_generate_texture(uchar4* d_pixels, int w, int h, float time);
+extern "C" void launch_generate_texture(uchar4* d_pixels, const uchar4* d_input,
+                                        int w, int h, float time, int effect, float intensity,
+                                        float hasInput);
+
+static void resize_bilinear(const unsigned char* src, int sw, int sh,
+                            unsigned char* dst, int dw, int dh) {
+    for (int y = 0; y < dh; ++y) {
+        for (int x = 0; x < dw; ++x) {
+            float sx = (static_cast<float>(x) + 0.5f) * sw / dw - 0.5f;
+            float sy = (static_cast<float>(y) + 0.5f) * sh / dh - 0.5f;
+            int ix = static_cast<int>(floorf(sx));
+            int iy = static_cast<int>(floorf(sy));
+            float fx = sx - ix, fy = sy - iy;
+            ix = std::max(0, std::min(sw - 2, ix));
+            iy = std::max(0, std::min(sh - 2, iy));
+            for (int c = 0; c < 4; ++c) {
+                float v = (1 - fx) * (1 - fy) * src[(iy * sw + ix) * 4 + c]
+                        + fx * (1 - fy) * src[(iy * sw + (ix + 1)) * 4 + c]
+                        + (1 - fx) * fy * src[((iy + 1) * sw + ix) * 4 + c]
+                        + fx * fy * src[((iy + 1) * sw + (ix + 1)) * 4 + c];
+                dst[(y * dw + x) * 4 + c] = static_cast<unsigned char>(v);
+            }
+        }
+    }
+}
 
 CudaInteropTexture create_interop_texture(int width, int height) {
     CudaInteropTexture tex;
@@ -235,6 +261,10 @@ void destroy_interop_texture(CudaInteropTexture& tex) {
         tex.cudaRes = nullptr;
         tex.d_pixels = nullptr;
     }
+    if (tex.d_inputImage) {
+        cudaFree(tex.d_inputImage);
+        tex.d_inputImage = nullptr;
+    }
     if (tex.pbo) {
         glDeleteBuffers(1, &tex.pbo);
         tex.pbo = 0;
@@ -245,12 +275,35 @@ void destroy_interop_texture(CudaInteropTexture& tex) {
     }
 }
 
-void update_interop_texture(CudaInteropTexture& tex, float time) {
+void update_interop_texture(CudaInteropTexture& tex, float time, int effect, float intensity, bool hasInput) {
     auto d_pixels = static_cast<uchar4*>(tex.d_pixels);
-    launch_generate_texture(d_pixels, tex.width, tex.height, time);
+    auto d_input = static_cast<uchar4*>(tex.d_inputImage);
+    launch_generate_texture(d_pixels, d_input, tex.width, tex.height, time, effect, intensity, hasInput ? 1.0f : 0.0f);
 
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tex.pbo);
     glBindTexture(GL_TEXTURE_2D, tex.glTex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex.width, tex.height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+}
+
+void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int imgW, int imgH) {
+    if (!tex.d_inputImage)
+        checkCuda(cudaMalloc(&tex.d_inputImage,
+                   static_cast<size_t>(tex.width) * tex.height * 4),
+                  "cudaMalloc input image failed");
+
+    std::vector<unsigned char> resized(static_cast<size_t>(tex.width) * tex.height * 4);
+    resize_bilinear(rgba, imgW, imgH, resized.data(), tex.width, tex.height);
+
+    checkCuda(cudaMemcpy(tex.d_inputImage, resized.data(),
+               static_cast<size_t>(tex.width) * tex.height * 4,
+               cudaMemcpyHostToDevice),
+              "cudaMemcpy input image failed");
+}
+
+void clear_input_image(CudaInteropTexture& tex) {
+    if (tex.d_inputImage) {
+        cudaFree(tex.d_inputImage);
+        tex.d_inputImage = nullptr;
+    }
 }
