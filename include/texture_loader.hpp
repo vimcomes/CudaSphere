@@ -25,6 +25,7 @@ struct CudaInteropTexture {
     uchar4* d_inputImage = nullptr;
     int width = 0;
     int height = 0;
+    double lastKernelTimeMs = 0.0;
 };
 
 HostImage load_image_rgba(const std::string& path);
@@ -34,5 +35,6 @@ void destroy_cuda_texture(CudaTexture& tex);
 
 CudaInteropTexture create_interop_texture(int width, int height);
 void destroy_interop_texture(CudaInteropTexture& tex);
+void resize_interop_texture(CudaInteropTexture& tex, int newWidth, int newHeight);
 void update_interop_texture(CudaInteropTexture& tex, float time, int effect, float intensity, bool hasInput);
 void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int imgW, int imgH);

@@ -156,6 +156,11 @@ void destroy_interop_texture(CudaInteropTexture& tex) {
 void update_interop_texture(CudaInteropTexture& tex, float time, int effect, float intensity, bool hasInput) {
     auto cudaRes = static_cast<cudaGraphicsResource_t>(tex.cudaRes);
 
+    cudaEvent_t startEv, stopEv;
+    checkCuda(cudaEventCreate(&startEv), "cudaEventCreate failed");
+    checkCuda(cudaEventCreate(&stopEv), "cudaEventCreate failed");
+    cudaEventRecord(startEv, 0);
+
     checkCuda(cudaGraphicsMapResources(1, &cudaRes, 0), "cudaGraphicsMapResources failed");
     size_t numBytes;
     uchar4* d_pixels = nullptr;
@@ -165,13 +170,38 @@ void update_interop_texture(CudaInteropTexture& tex, float time, int effect, flo
     auto d_input = static_cast<uchar4*>(tex.d_inputImage);
     launch_generate_texture(d_pixels, d_input, tex.width, tex.height, time, effect, intensity, hasInput ? 1.0f : 0.0f);
 
-    checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize failed");
+    cudaEventRecord(stopEv, 0);
     checkCuda(cudaGraphicsUnmapResources(1, &cudaRes, 0), "cudaGraphicsUnmapResources failed");
+    checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize failed");
+    float ms;
+    cudaEventElapsedTime(&ms, startEv, stopEv);
+    tex.lastKernelTimeMs = ms;
+    cudaEventDestroy(startEv);
+    cudaEventDestroy(stopEv);
 
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tex.pbo);
     glBindTexture(GL_TEXTURE_2D, tex.glTex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex.width, tex.height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+}
+
+void resize_interop_texture(CudaInteropTexture& tex, int newWidth, int newHeight) {
+    if (newWidth == tex.width && newHeight == tex.height) return;
+
+    bool hadInput = tex.d_inputImage != nullptr;
+    std::vector<unsigned char> savedInput;
+    if (hadInput) {
+        savedInput.resize(static_cast<size_t>(tex.width) * tex.height * 4);
+        checkCuda(cudaMemcpy(savedInput.data(), tex.d_inputImage, savedInput.size(), cudaMemcpyDeviceToHost),
+                  "cudaMemcpy in resize failed");
+    }
+
+    int oldW = tex.width, oldH = tex.height;
+    destroy_interop_texture(tex);
+    tex = create_interop_texture(newWidth, newHeight);
+
+    if (hadInput)
+        upload_input_image(tex, savedInput.data(), oldW, oldH);
 }
 
 void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int imgW, int imgH) {

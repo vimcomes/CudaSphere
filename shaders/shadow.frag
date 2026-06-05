@@ -26,7 +26,7 @@ void main() {
 
     float shadow = 0.0;
     if (disc > 0.0) {
-        float t = (-b - sqrt(disc)) / (2.0 * 1.0);
+        float t = (-b - sqrt(disc)) / 2.0;
         if (t > 0.0 && t < len) {
             float closestT = dot(-oc, dir);
             float distToCenter = length(L + clamp(closestT, 0.0, len) * dir - O);

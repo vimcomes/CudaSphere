@@ -186,13 +186,19 @@ int main(int argc, char** argv) {
     GLuint texture = 0;
 
 #ifdef CUDA_ENABLED
-    const int texW = 1024, texH = 1024;
-    CudaInteropTexture cudaTex = create_interop_texture(texW, texH);
+    int cudaTexSizeLog2 = 10; // 2^10 = 1024
+    int cudaTexSize = 1 << cudaTexSizeLog2;
+    CudaInteropTexture cudaTex = create_interop_texture(cudaTexSize, cudaTexSize);
     texture = cudaTex.glTex;
     int cudaEffect = 0;
     float cudaIntensity = 1.0f;
     bool cudaEnabled = true;
-    std::cout << "CUDA procedural texture: " << texW << "x" << texH << std::endl;
+    bool benchmarkRunning = false;
+    int benchmarkFrames = 0;
+    float benchmarkFpsSum = 0.0f;
+    float benchmarkResult = 0.0f;
+    float benchmarkStartTime = 0.0f;
+    std::cout << "CUDA procedural texture: " << cudaTexSize << "x" << cudaTexSize << std::endl;
 #else
     std::string texturePath = (argc > 1) ? argv[1] : "texture.png";
     texture = load_texture(texturePath);
@@ -345,7 +351,7 @@ int main(int argc, char** argv) {
             light.pitch = glm::clamp(light.pitch, -1.4f, 1.4f);
         }
         if (rightDown && !imguiCapturesMouse) {
-            camera.orbit(-static_cast<float>(dx) * 0.005f, static_cast<float>(dy) * 0.005f);
+            camera.orbit(static_cast<float>(dx) * 0.005f, static_cast<float>(dy) * 0.005f);
         }
 
         // Resize handling
@@ -526,11 +532,48 @@ int main(int argc, char** argv) {
         ImGui::SameLine();
         ImGui::TextColored(cudaEnabled ? ImVec4(0.2f, 0.8f, 0.2f, 1) : ImVec4(0.6f, 0.2f, 0.2f, 1),
                            cudaEnabled ? "ON" : "OFF");
+
+        ImGui::Text("Kernel: %.3f ms", cudaTex.lastKernelTimeMs);
+        ImGui::Text("Tex res: %d x %d", cudaTex.width, cudaTex.height);
+
+        ImGui::SliderInt("Tex Size (log2)", &cudaTexSizeLog2, 6, 12);
+        int newTexSize = 1 << cudaTexSizeLog2;
+        if (newTexSize != cudaTexSize) {
+            cudaTexSize = newTexSize;
+            resize_interop_texture(cudaTex, cudaTexSize, cudaTexSize);
+        }
+
         const char* effects[] = { "None", "Grayscale", "Sepia", "Invert", "Pixelate", "Wave" };
         ImGui::Combo("Effect", &cudaEffect, effects, IM_ARRAYSIZE(effects));
         if (cudaEffect > 0)
             ImGui::SliderFloat("Intensity", &cudaIntensity, 0.0f, 1.0f);
         ImGui::Text("Input: %s", cudaTex.d_inputImage ? "loaded" : "procedural");
+
+        if (ImGui::Button("Benchmark 5s (CUDA ON)")) {
+            benchmarkRunning = true;
+            benchmarkStartTime = elapsed;
+            benchmarkFrames = 0;
+            benchmarkFpsSum = 0.0f;
+            cudaEnabled = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Benchmark 5s (CUDA OFF)")) {
+            benchmarkRunning = true;
+            benchmarkStartTime = elapsed;
+            benchmarkFrames = 0;
+            benchmarkFpsSum = 0.0f;
+            cudaEnabled = false;
+        }
+        if (benchmarkRunning) {
+            ImGui::Text("Benchmark running...");
+            if (benchmarkFrames > 0) {
+                float avgFps = benchmarkFpsSum / benchmarkFrames;
+                ImGui::Text("Avg FPS: %.1f", avgFps);
+                benchmarkResult = avgFps;
+            }
+        } else if (benchmarkResult > 0.0f) {
+            ImGui::Text("Last benchmark: %.1f FPS", benchmarkResult);
+        }
 #endif
         ImGui::Separator();
         ImGui::Text("Scene");
@@ -571,6 +614,17 @@ int main(int argc, char** argv) {
                 frameCount = 0;
                 fpsTimer = 0.0f;
             }
+
+#ifdef CUDA_ENABLED
+            if (benchmarkRunning) {
+                benchmarkFrames++;
+                benchmarkFpsSum += currentFps;
+                if (elapsed - benchmarkStartTime >= 5.0f) {
+                    benchmarkRunning = false;
+                    benchmarkResult = benchmarkFpsSum / benchmarkFrames;
+                }
+            }
+#endif
         }
 
         SDL_GL_SwapWindow(window);

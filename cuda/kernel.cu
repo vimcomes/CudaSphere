@@ -30,6 +30,11 @@ __global__ void generate_texture_kernel(uchar4* pixels, const uchar4* inputImg, 
         float vig = 1.0f - (du * du + dv * dv) * 0.6f;
         r *= vig; g *= vig; b *= vig;
 
+        // Gamma-encode: texture is GL_SRGB8_ALPHA8, hardware does sRGB->linear on read
+        r = powf(r, 1.0f / 2.2f);
+        g = powf(g, 1.0f / 2.2f);
+        b = powf(b, 1.0f / 2.2f);
+
     } else {
         // === Input image with CUDA effects ===
         int px = x, py = y;
