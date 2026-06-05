@@ -24,7 +24,10 @@
 #include "input_manager.hpp"
 #include "shader.hpp"
 #include "sphere_mesh.hpp"
+
+#ifndef CUDA_ENABLED
 #include "stb_image.h"
+#endif
 
 #ifdef CUDA_ENABLED
 #include "texture_loader.hpp"
@@ -84,8 +87,8 @@ static GLuint load_texture(const std::string& path) {
 #endif
 
 static void check_gl(const char* stage) {
-    GLenum err = glGetError();
-    if (err != GL_NO_ERROR)
+    GLenum err;
+    while ((err = glGetError()) != GL_NO_ERROR)
         std::cerr << "GL error [" << stage << "]: 0x" << std::hex << err << std::dec << std::endl;
 }
 
@@ -298,7 +301,6 @@ int main(int argc, char** argv) {
 #ifdef IMGUI_ENABLED
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
     ImGui::StyleColorsDark();
     ImGui_ImplSDL2_InitForOpenGL(window, glctx);
     ImGui_ImplOpenGL3_Init("#version 330 core");
@@ -440,6 +442,7 @@ int main(int argc, char** argv) {
         sphereShader.setFloat("uShininess", light.shininess);
         sphereShader.setFloat("uLightIntensity", light.intensity);
         sphereShader.setFloat("uAlpha", sphereAlpha);
+        sphereShader.setVec3("uCamPos", camera.position().x, camera.position().y, camera.position().z);
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);

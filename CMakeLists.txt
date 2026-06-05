@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.18)
 
 option(CUDA_ENABLED "Build with CUDA support" ON)
+option(CUDA_ARCH "CUDA compute capability" "89")
 
 if(CUDA_ENABLED)
     project(CudaSphere LANGUAGES CXX CUDA)
     set(CMAKE_CUDA_STANDARD 17)
-    set(CMAKE_CUDA_ARCHITECTURES 89)
+    set(CMAKE_CUDA_ARCHITECTURES ${CUDA_ARCH})
 else()
     project(CudaSphere LANGUAGES CXX)
 endif()

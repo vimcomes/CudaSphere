@@ -22,7 +22,6 @@ struct CudaInteropTexture {
     unsigned int glTex = 0;
     unsigned int pbo = 0;
     void* cudaRes = nullptr;
-    uchar4* d_pixels = nullptr;
     uchar4* d_inputImage = nullptr;
     int width = 0;
     int height = 0;
@@ -37,4 +36,3 @@ CudaInteropTexture create_interop_texture(int width, int height);
 void destroy_interop_texture(CudaInteropTexture& tex);
 void update_interop_texture(CudaInteropTexture& tex, float time, int effect, float intensity, bool hasInput);
 void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int imgW, int imgH);
-void clear_input_image(CudaInteropTexture& tex);

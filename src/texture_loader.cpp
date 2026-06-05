@@ -87,8 +87,15 @@ static void resize_bilinear(const unsigned char* src, int sw, int sh,
             int ix = static_cast<int>(floorf(sx));
             int iy = static_cast<int>(floorf(sy));
             float fx = sx - ix, fy = sy - iy;
-            ix = std::max(0, std::min(sw - 2, ix));
-            iy = std::max(0, std::min(sh - 2, iy));
+            if (sw < 2 || sh < 2) {
+                dst[(y * dw + x) * 4 + 0] = src[0];
+                dst[(y * dw + x) * 4 + 1] = src[1];
+                dst[(y * dw + x) * 4 + 2] = src[2];
+                dst[(y * dw + x) * 4 + 3] = src[3];
+                continue;
+            }
+            ix = std::clamp(ix, 0, sw - 2);
+            iy = std::clamp(iy, 0, sh - 2);
             for (int c = 0; c < 4; ++c) {
                 float v = (1 - fx) * (1 - fy) * src[(iy * sw + ix) * 4 + c]
                         + fx * (1 - fy) * src[(iy * sw + (ix + 1)) * 4 + c]
@@ -107,7 +114,7 @@ CudaInteropTexture create_interop_texture(int width, int height) {
 
     glGenTextures(1, &tex.glTex);
     glBindTexture(GL_TEXTURE_2D, tex.glTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -122,13 +129,6 @@ CudaInteropTexture create_interop_texture(int width, int height) {
               "cudaGraphicsGLRegisterBuffer failed");
     tex.cudaRes = cudaRes;
 
-    checkCuda(cudaGraphicsMapResources(1, &cudaRes, 0), "cudaGraphicsMapResources failed");
-    size_t numBytes;
-    uchar4* d_pixels = nullptr;
-    checkCuda(cudaGraphicsResourceGetMappedPointer(reinterpret_cast<void**>(&d_pixels), &numBytes, cudaRes),
-              "cudaGraphicsResourceGetMappedPointer failed");
-    tex.d_pixels = d_pixels;
-
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     return tex;
 }
@@ -136,10 +136,8 @@ CudaInteropTexture create_interop_texture(int width, int height) {
 void destroy_interop_texture(CudaInteropTexture& tex) {
     auto cudaRes = static_cast<cudaGraphicsResource_t>(tex.cudaRes);
     if (cudaRes) {
-        cudaGraphicsUnmapResources(1, &cudaRes, 0);
         cudaGraphicsUnregisterResource(cudaRes);
         tex.cudaRes = nullptr;
-        tex.d_pixels = nullptr;
     }
     if (tex.d_inputImage) {
         cudaFree(tex.d_inputImage);
@@ -156,9 +154,19 @@ void destroy_interop_texture(CudaInteropTexture& tex) {
 }
 
 void update_interop_texture(CudaInteropTexture& tex, float time, int effect, float intensity, bool hasInput) {
-    auto d_pixels = static_cast<uchar4*>(tex.d_pixels);
+    auto cudaRes = static_cast<cudaGraphicsResource_t>(tex.cudaRes);
+
+    checkCuda(cudaGraphicsMapResources(1, &cudaRes, 0), "cudaGraphicsMapResources failed");
+    size_t numBytes;
+    uchar4* d_pixels = nullptr;
+    checkCuda(cudaGraphicsResourceGetMappedPointer(reinterpret_cast<void**>(&d_pixels), &numBytes, cudaRes),
+              "cudaGraphicsResourceGetMappedPointer failed");
+
     auto d_input = static_cast<uchar4*>(tex.d_inputImage);
     launch_generate_texture(d_pixels, d_input, tex.width, tex.height, time, effect, intensity, hasInput ? 1.0f : 0.0f);
+
+    checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize failed");
+    checkCuda(cudaGraphicsUnmapResources(1, &cudaRes, 0), "cudaGraphicsUnmapResources failed");
 
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tex.pbo);
     glBindTexture(GL_TEXTURE_2D, tex.glTex);
@@ -167,6 +175,7 @@ void update_interop_texture(CudaInteropTexture& tex, float time, int effect, flo
 }
 
 void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int imgW, int imgH) {
+    if (tex.width <= 0 || tex.height <= 0) return;
     if (!tex.d_inputImage)
         checkCuda(cudaMalloc(&tex.d_inputImage,
                    static_cast<size_t>(tex.width) * tex.height * 4),
@@ -178,12 +187,5 @@ void upload_input_image(CudaInteropTexture& tex, const unsigned char* rgba, int 
     checkCuda(cudaMemcpy(tex.d_inputImage, resized.data(),
                static_cast<size_t>(tex.width) * tex.height * 4,
                cudaMemcpyHostToDevice),
-              "cudaMemcpy input image failed");
-}
-
-void clear_input_image(CudaInteropTexture& tex) {
-    if (tex.d_inputImage) {
-        cudaFree(tex.d_inputImage);
-        tex.d_inputImage = nullptr;
-    }
+               "cudaMemcpy input image failed");
 }

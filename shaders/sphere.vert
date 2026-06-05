@@ -7,14 +7,17 @@ uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProj;
 uniform mat4 uNormalMatrix;
+uniform vec3 uCamPos;
 
 out vec3 vNormal;
 out vec2 vTex;
 out vec3 vWorldPos;
+out vec3 vCamPos;
 
 void main() {
     vec4 worldPos = uModel * vec4(aPos, 1.0);
     vWorldPos = worldPos.xyz;
+    vCamPos = uCamPos;
     vNormal = mat3(uNormalMatrix) * aNormal;
     vTex = aTex;
     gl_Position = uProj * uView * worldPos;

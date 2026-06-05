@@ -2,6 +2,7 @@
 in vec3 vNormal;
 in vec2 vTex;
 in vec3 vWorldPos;
+in vec3 vCamPos;
 out vec4 FragColor;
 
 uniform sampler2D uTex;
@@ -17,7 +18,7 @@ uniform float uAlpha;
 void main() {
     vec3 n = normalize(vNormal);
     vec3 L = normalize(uLightPos - vWorldPos);
-    vec3 V = normalize(-vWorldPos);
+    vec3 V = normalize(vCamPos - vWorldPos);
 
     float diff = max(dot(n, L), 0.0);
 
@@ -31,7 +32,5 @@ void main() {
 
     vec3 color = ambient + diffuse + specular;
     color = color / (color + vec3(1.0));
-    color = pow(color, vec3(1.0 / 2.2));
-
     FragColor = vec4(color, uAlpha);
 }

@@ -1,19 +1,20 @@
 #include "sphere_mesh.hpp"
 
 #include <cmath>
+#include <numbers>
 
 // Простейшая генерация UV-сферы (радиус 1)
 SphereMesh generate_sphere(int stacks, int slices) {
     SphereMesh mesh;
     for (int i = 0; i <= stacks; ++i) {
         float v = static_cast<float>(i) / static_cast<float>(stacks);
-        float phi = v * static_cast<float>(M_PI);
+        float phi = v * static_cast<float>(std::numbers::pi);
         float sinPhi = sinf(phi);
         float cosPhi = cosf(phi);
 
         for (int j = 0; j <= slices; ++j) {
             float u = static_cast<float>(j) / static_cast<float>(slices);
-            float theta = u * 2.0f * static_cast<float>(M_PI);
+            float theta = u * 2.0f * static_cast<float>(std::numbers::pi);
             float sinTheta = sinf(theta);
             float cosTheta = cosf(theta);
 

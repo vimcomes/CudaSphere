@@ -4,10 +4,6 @@ void InputManager::bindKey(SDL_Keycode key, KeyCallback cb) {
     keyCallbacks_[key] = std::move(cb);
 }
 
-void InputManager::bindMouseMove(MouseMoveCallback cb) {
-    mouseMoveCb_ = std::move(cb);
-}
-
 void InputManager::bindScroll(ScrollCallback cb) {
     scrollCb_ = std::move(cb);
 }
@@ -23,29 +19,19 @@ void InputManager::bindEvent(EventCallback cb) {
 void InputManager::processEvents(bool& running) {
     keyboardState_ = SDL_GetKeyboardState(nullptr);
     mouseState_ = SDL_GetMouseState(&mouseX_, &mouseY_);
-    mouseDX_ = 0;
-    mouseDY_ = 0;
 
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (eventCb_)
             eventCb_(e);
 
-        if (e.type == SDL_QUIT) {
+        if (e.type == SDL_QUIT)
             running = false;
-        }
 
         if (e.type == SDL_KEYDOWN) {
             auto it = keyCallbacks_.find(e.key.keysym.sym);
             if (it != keyCallbacks_.end())
                 it->second();
-        }
-
-        if (e.type == SDL_MOUSEMOTION) {
-            mouseDX_ = e.motion.xrel;
-            mouseDY_ = e.motion.yrel;
-            if (mouseMoveCb_)
-                mouseMoveCb_(e.motion.xrel, e.motion.yrel);
         }
 
         if (e.type == SDL_MOUSEWHEEL) {
