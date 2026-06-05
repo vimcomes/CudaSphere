@@ -88,16 +88,16 @@ static void check_gl(const char* stage) {
 }
 
 struct Light {
-    glm::vec3 position{1.5f, 1.5f, 1.5f};
-    glm::vec3 ambientColor{1.0f, 1.0f, 1.0f};
-    glm::vec3 diffuseColor{1.0f, 1.0f, 1.0f};
-    glm::vec3 specularColor{0.5f, 0.5f, 0.5f};
     float ambientStrength = 0.15f;
     float intensity = 1.0f;
     float shininess = 32.0f;
     float yaw = -0.6f;
     float pitch = 0.6f;
     float radius = 2.5f;
+    glm::vec3 position{1.5f, 1.5f, 1.5f};
+    glm::vec3 ambientColor{1.0f, 1.0f, 1.0f};
+    glm::vec3 diffuseColor{1.0f, 1.0f, 1.0f};
+    glm::vec3 specularColor{0.5f, 0.5f, 0.5f};
 
     glm::vec3 calcPosition() const {
         return glm::vec3(
@@ -314,12 +314,18 @@ int main(int argc, char** argv) {
         int dx = mx - prevMX, dy = my - prevMY;
         prevMX = mx; prevMY = my;
 
-        if (leftDown && !rightDown) {
+#ifdef IMGUI_ENABLED
+        bool imguiCapturesMouse = ImGui::GetIO().WantCaptureMouse;
+#else
+        bool imguiCapturesMouse = false;
+#endif
+
+        if (leftDown && !rightDown && !imguiCapturesMouse) {
             light.yaw += static_cast<float>(dx) * 0.01f;
             light.pitch += static_cast<float>(dy) * 0.01f;
             light.pitch = glm::clamp(light.pitch, -1.4f, 1.4f);
         }
-        if (rightDown) {
+        if (rightDown && !imguiCapturesMouse) {
             camera.orbit(-static_cast<float>(dx) * 0.005f, static_cast<float>(dy) * 0.005f);
         }
 
@@ -371,7 +377,7 @@ int main(int argc, char** argv) {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
 
-            float shadowAlpha = 0.5f * shadowIntensity * (1.0f - sphereAlpha * 0.7f);
+            float finalAlpha = 0.5f * shadowIntensity * (1.0f - sphereAlpha * 0.7f);
 
             shadowShader.use();
             shadowShader.setMat4("uView", glm::value_ptr(view));
@@ -380,10 +386,8 @@ int main(int argc, char** argv) {
             shadowShader.setVec3("uSpherePos", 0.0f, 0.0f, 0.0f);
             shadowShader.setFloat("uSphereRadius", 1.0f);
             shadowShader.setVec3("uShadowColor", 0.0f, 0.0f, 0.0f);
-            shadowShader.setFloat("uShadowAlpha", shadowAlpha);
+            shadowShader.setFloat("uShadowAlpha", finalAlpha);
             shadowShader.setFloat("uSoftness", 1.5f);
-            shadowShader.setFloat("uSphereOpacity", sphereAlpha);
-            shadowShader.setFloat("uShadowIntensity", shadowIntensity);
 
             glBindVertexArray(groundVao);
             glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
@@ -472,7 +476,8 @@ int main(int argc, char** argv) {
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
 
-        ImGui::Begin("CudaSphere Controls");
+        ImGui::SetNextWindowSize(ImVec2(320, 480), ImGuiCond_FirstUseEver);
+        ImGui::Begin("CudaSphere Controls", nullptr, ImGuiWindowFlags_AlwaysVerticalScrollbar);
         ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
         ImGui::Separator();
         ImGui::Text("Background");
