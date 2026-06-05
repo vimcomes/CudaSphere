@@ -1,0 +1,13 @@
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.out
+*.ppm
+*.png
+*.log
+.idea/
+.DS_Store
+imgui.ini
+texture.png
