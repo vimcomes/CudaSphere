@@ -11,6 +11,7 @@ uniform vec3 uDiffuseColor;
 uniform vec3 uSpecularColor;
 uniform float uShininess;
 uniform float uAmbientStrength;
+uniform float uLightIntensity;
 
 void main() {
     vec3 n = normalize(vNormal);
@@ -24,8 +25,8 @@ void main() {
 
     vec3 texColor = texture(uTex, vTex).rgb;
     vec3 ambient = uAmbientStrength * uAmbientColor * texColor;
-    vec3 diffuse = diff * uDiffuseColor * texColor;
-    vec3 specular = spec * uSpecularColor;
+    vec3 diffuse = diff * uDiffuseColor * texColor * uLightIntensity;
+    vec3 specular = spec * uSpecularColor * uLightIntensity;
 
     vec3 color = ambient + diffuse + specular;
     color = color / (color + vec3(1.0));

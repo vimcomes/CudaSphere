@@ -12,6 +12,10 @@ void InputManager::bindScroll(ScrollCallback cb) {
     scrollCb_ = std::move(cb);
 }
 
+void InputManager::bindDropFile(DropFileCallback cb) {
+    dropFileCb_ = std::move(cb);
+}
+
 void InputManager::processEvents(bool& running) {
     keyboardState_ = SDL_GetKeyboardState(nullptr);
     mouseState_ = SDL_GetMouseState(&mouseX_, &mouseY_);
@@ -40,6 +44,12 @@ void InputManager::processEvents(bool& running) {
         if (e.type == SDL_MOUSEWHEEL) {
             if (scrollCb_)
                 scrollCb_(static_cast<float>(e.wheel.y));
+        }
+
+        if (e.type == SDL_DROPFILE) {
+            if (dropFileCb_)
+                dropFileCb_(e.drop.file);
+            SDL_free(e.drop.file);
         }
     }
 }

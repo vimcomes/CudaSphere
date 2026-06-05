@@ -89,6 +89,7 @@ struct Light {
     glm::vec3 diffuseColor{1.0f, 1.0f, 1.0f};
     glm::vec3 specularColor{0.5f, 0.5f, 0.5f};
     float ambientStrength = 0.15f;
+    float intensity = 1.0f;
     float shininess = 32.0f;
     float yaw = -0.6f;
     float pitch = 0.6f;
@@ -206,6 +207,41 @@ int main(int argc, char** argv) {
     glEnableVertexAttribArray(0);
     glBindVertexArray(0);
 
+    // ---------- Shadow & Ground Shaders ----------
+    std::string shadowVS = read_file("shaders/shadow.vert");
+    std::string shadowFS = read_file("shaders/shadow.frag");
+    std::string groundVS = read_file("shaders/ground.vert");
+    std::string groundFS = read_file("shaders/ground.frag");
+
+    Shader shadowShader;
+    Shader groundShader;
+    if (!shadowShader.compile(shadowVS, shadowFS, err) ||
+        !groundShader.compile(groundVS, groundFS, err)) {
+        std::cerr << "Shadow/ground shader compile failed: " << err << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    // Ground plane VAO (large quad at y = groundY)
+    static const float groundVerts[] = {
+        -3.0f, -1.15f, -3.0f,
+         3.0f, -1.15f, -3.0f,
+         3.0f, -1.15f,  3.0f,
+        -3.0f, -1.15f,  3.0f
+    };
+    static const unsigned int groundIndices[] = { 0, 1, 2, 0, 2, 3 };
+    GLuint groundVao = 0, groundVbo = 0, groundEbo = 0;
+    glGenVertexArrays(1, &groundVao);
+    glGenBuffers(1, &groundVbo);
+    glGenBuffers(1, &groundEbo);
+    glBindVertexArray(groundVao);
+    glBindBuffer(GL_ARRAY_BUFFER, groundVbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(groundVerts), groundVerts, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, groundEbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(groundIndices), groundIndices, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glBindVertexArray(0);
+
     // ---------- Camera ----------
     Camera camera;
 
@@ -214,6 +250,14 @@ int main(int argc, char** argv) {
 
     input.bindKey(SDLK_ESCAPE, [&]() { SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q); });
     input.bindScroll([&](float dy) { camera.zoom(-dy * 0.5f); });
+    input.bindDropFile([&](const std::string& path) {
+        GLuint newTex = load_texture(path);
+        if (newTex) {
+            glDeleteTextures(1, &texture);
+            texture = newTex;
+            std::cout << "Dropped texture: " << path << std::endl;
+        }
+    });
 
     // ---------- Lighting ----------
     Light light;
@@ -234,6 +278,14 @@ int main(int argc, char** argv) {
     bool running = true;
     int winW = width, winH = height;
     float rotationSpeed = 1.0f;
+    glm::vec3 bgColor(0.05f, 0.07f, 0.1f);
+    bool showWireframe = false;
+    bool showShadow = true;
+    bool showGround = true;
+    float groundY = -1.15f;
+    input.bindKey(SDLK_g, [&]() { showGround = !showGround; });
+    input.bindKey(SDLK_w, [&]() { showWireframe = !showWireframe; });
+    input.bindKey(SDLK_s, [&]() { showShadow = !showShadow; });
 
     while (running) {
         input.processEvents(running);
@@ -280,10 +332,43 @@ int main(int argc, char** argv) {
 
         // --- Render ---
         glViewport(0, 0, winW, winH);
-        glClearColor(0.05f, 0.07f, 0.1f, 1.0f);
+        glClearColor(bgColor.r, bgColor.g, bgColor.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // Sphere
+        // --- Shadow pass ---
+        if (showShadow && light.position.y > groundY) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+
+            shadowShader.use();
+            shadowShader.setMat4("uView", glm::value_ptr(view));
+            shadowShader.setMat4("uProj", glm::value_ptr(proj));
+            shadowShader.setVec3("uLightPos", light.position.x, light.position.y, light.position.z);
+            shadowShader.setFloat("uGroundY", groundY);
+            shadowShader.setVec3("uShadowColor", 0.0f, 0.0f, 0.0f);
+            shadowShader.setFloat("uShadowAlpha", 0.35f);
+
+            glBindVertexArray(vao);
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
+
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+            check_gl("shadow pass");
+        }
+
+        // --- Ground plane ---
+        if (showGround) {
+            groundShader.use();
+            groundShader.setMat4("uView", glm::value_ptr(view));
+            groundShader.setMat4("uProj", glm::value_ptr(proj));
+            groundShader.setVec3("uColor", 0.2f, 0.22f, 0.25f);
+            glBindVertexArray(groundVao);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+            check_gl("ground plane");
+        }
+
+        // --- Sphere ---
         sphereShader.use();
         sphereShader.setMat4("uModel", glm::value_ptr(model));
         sphereShader.setMat4("uView", glm::value_ptr(view));
@@ -295,6 +380,7 @@ int main(int argc, char** argv) {
         sphereShader.setVec3("uSpecularColor", light.specularColor.x, light.specularColor.y, light.specularColor.z);
         sphereShader.setFloat("uAmbientStrength", light.ambientStrength);
         sphereShader.setFloat("uShininess", light.shininess);
+        sphereShader.setFloat("uLightIntensity", light.intensity);
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
@@ -303,7 +389,29 @@ int main(int argc, char** argv) {
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
         check_gl("sphere draw");
 
-        // Light marker
+        // --- Wireframe overlay ---
+        if (showWireframe) {
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+            glEnable(GL_POLYGON_OFFSET_LINE);
+            glPolygonOffset(-0.5f, -0.5f);
+            glDisable(GL_FRAMEBUFFER_SRGB);
+
+            sphereShader.setVec3("uAmbientColor", 0.0f, 0.0f, 0.0f);
+            sphereShader.setVec3("uDiffuseColor", 0.2f, 0.7f, 1.0f);
+            sphereShader.setVec3("uSpecularColor", 0.0f, 0.0f, 0.0f);
+            sphereShader.setFloat("uAmbientStrength", 1.0f);
+            sphereShader.setFloat("uLightIntensity", 0.0f);
+
+            glBindVertexArray(vao);
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
+
+            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+            glDisable(GL_POLYGON_OFFSET_LINE);
+            glEnable(GL_FRAMEBUFFER_SRGB);
+            check_gl("wireframe");
+        }
+
+        // --- Light marker ---
         glDisable(GL_DEPTH_TEST);
         glBindBuffer(GL_ARRAY_BUFFER, markerVbo);
         glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(float) * 3, glm::value_ptr(light.position));
@@ -326,6 +434,9 @@ int main(int argc, char** argv) {
         ImGui::Begin("CudaSphere Controls");
         ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
         ImGui::Separator();
+        ImGui::Text("Background");
+        ImGui::ColorEdit3("Color", &bgColor.x);
+        ImGui::Separator();
         ImGui::Text("Light");
         ImGui::SliderFloat("Yaw", &light.yaw, -3.14f, 3.14f);
         ImGui::SliderFloat("Pitch", &light.pitch, -1.4f, 1.4f);
@@ -333,14 +444,31 @@ int main(int argc, char** argv) {
         ImGui::ColorEdit3("Ambient", &light.ambientColor.x);
         ImGui::ColorEdit3("Diffuse", &light.diffuseColor.x);
         ImGui::ColorEdit3("Specular", &light.specularColor.x);
+        ImGui::SliderFloat("Intensity", &light.intensity, 0.0f, 5.0f);
         ImGui::SliderFloat("Ambient Strength", &light.ambientStrength, 0.0f, 1.0f);
         ImGui::SliderFloat("Shininess", &light.shininess, 1.0f, 128.0f);
         ImGui::Separator();
         ImGui::Text("Sphere");
         ImGui::SliderFloat("Rotation Speed", &rotationSpeed, 0.0f, 3.0f);
+        ImGui::Checkbox("Wireframe", &showWireframe);
+        ImGui::Separator();
+        ImGui::Text("Scene");
+        ImGui::Checkbox("Ground", &showGround);
+        ImGui::Checkbox("Shadow", &showShadow);
         ImGui::Text("Camera");
         ImGui::Text("Distance: %.2f", camera.distance());
         ImGui::End();
+
+        ImGui::SetNextWindowPos(ImVec2(0, winH - 28), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(static_cast<float>(winW), 28), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0.5f));
+        ImGui::Begin("Controls", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::Text("LMB: move light  |  RMB: orbit camera  |  Scroll: zoom  |  Drag image: change texture  |  Esc: exit");
+        ImGui::End();
+        ImGui::PopStyleColor();
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -372,6 +500,9 @@ int main(int argc, char** argv) {
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &markerVbo);
     glDeleteVertexArrays(1, &markerVao);
+    glDeleteBuffers(1, &groundEbo);
+    glDeleteBuffers(1, &groundVbo);
+    glDeleteVertexArrays(1, &groundVao);
     glDeleteTextures(1, &texture);
 
 #ifdef IMGUI_ENABLED

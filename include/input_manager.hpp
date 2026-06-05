@@ -2,6 +2,7 @@
 
 #include <SDL2/SDL.h>
 #include <functional>
+#include <string>
 #include <unordered_map>
 
 class InputManager {
@@ -9,10 +10,12 @@ public:
     using KeyCallback = std::function<void()>;
     using MouseMoveCallback = std::function<void(int dx, int dy)>;
     using ScrollCallback = std::function<void(float dy)>;
+    using DropFileCallback = std::function<void(const std::string& path)>;
 
     void bindKey(SDL_Keycode key, KeyCallback cb);
     void bindMouseMove(MouseMoveCallback cb);
     void bindScroll(ScrollCallback cb);
+    void bindDropFile(DropFileCallback cb);
 
     void processEvents(bool& running);
 
@@ -27,6 +30,7 @@ private:
     std::unordered_map<SDL_Keycode, KeyCallback> keyCallbacks_;
     MouseMoveCallback mouseMoveCb_;
     ScrollCallback scrollCb_;
+    DropFileCallback dropFileCb_;
 
     const Uint8* keyboardState_ = nullptr;
     Uint32 mouseState_ = 0;
