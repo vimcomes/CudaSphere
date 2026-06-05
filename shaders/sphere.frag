@@ -12,6 +12,7 @@ uniform vec3 uSpecularColor;
 uniform float uShininess;
 uniform float uAmbientStrength;
 uniform float uLightIntensity;
+uniform float uAlpha;
 
 void main() {
     vec3 n = normalize(vNormal);
@@ -32,5 +33,5 @@ void main() {
     color = color / (color + vec3(1.0));
     color = pow(color, vec3(1.0 / 2.2));
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(color, uAlpha);
 }

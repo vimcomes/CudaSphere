@@ -297,6 +297,8 @@ int main(int argc, char** argv) {
     bool showShadow = true;
     bool showGround = true;
     float groundY = -1.3f;
+    float sphereAlpha = 1.0f;
+    float shadowIntensity = 1.0f;
     input.bindKey(SDLK_g, [&]() { showGround = !showGround; });
     input.bindKey(SDLK_w, [&]() { showWireframe = !showWireframe; });
     input.bindKey(SDLK_s, [&]() { showShadow = !showShadow; });
@@ -369,6 +371,8 @@ int main(int argc, char** argv) {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
 
+            float shadowAlpha = 0.5f * shadowIntensity * (1.0f - sphereAlpha * 0.7f);
+
             shadowShader.use();
             shadowShader.setMat4("uView", glm::value_ptr(view));
             shadowShader.setMat4("uProj", glm::value_ptr(proj));
@@ -376,8 +380,10 @@ int main(int argc, char** argv) {
             shadowShader.setVec3("uSpherePos", 0.0f, 0.0f, 0.0f);
             shadowShader.setFloat("uSphereRadius", 1.0f);
             shadowShader.setVec3("uShadowColor", 0.0f, 0.0f, 0.0f);
-            shadowShader.setFloat("uShadowAlpha", 0.5f);
+            shadowShader.setFloat("uShadowAlpha", shadowAlpha);
             shadowShader.setFloat("uSoftness", 1.5f);
+            shadowShader.setFloat("uSphereOpacity", sphereAlpha);
+            shadowShader.setFloat("uShadowIntensity", shadowIntensity);
 
             glBindVertexArray(groundVao);
             glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
@@ -393,6 +399,12 @@ int main(int argc, char** argv) {
 #endif
 
         // --- Sphere ---
+        bool blendSphere = sphereAlpha < 1.0f;
+        if (blendSphere) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+
         sphereShader.use();
         sphereShader.setMat4("uModel", glm::value_ptr(model));
         sphereShader.setMat4("uView", glm::value_ptr(view));
@@ -405,6 +417,7 @@ int main(int argc, char** argv) {
         sphereShader.setFloat("uAmbientStrength", light.ambientStrength);
         sphereShader.setFloat("uShininess", light.shininess);
         sphereShader.setFloat("uLightIntensity", light.intensity);
+        sphereShader.setFloat("uAlpha", sphereAlpha);
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
@@ -412,6 +425,9 @@ int main(int argc, char** argv) {
         glBindVertexArray(vao);
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
         check_gl("sphere draw");
+
+        if (blendSphere)
+            glDisable(GL_BLEND);
 
         // --- Wireframe overlay ---
         if (showWireframe) {
@@ -425,6 +441,7 @@ int main(int argc, char** argv) {
             sphereShader.setVec3("uSpecularColor", 0.0f, 0.0f, 0.0f);
             sphereShader.setFloat("uAmbientStrength", 1.0f);
             sphereShader.setFloat("uLightIntensity", 0.0f);
+            sphereShader.setFloat("uAlpha", 1.0f);
 
             glBindVertexArray(vao);
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
@@ -474,6 +491,7 @@ int main(int argc, char** argv) {
         ImGui::Separator();
         ImGui::Text("Sphere");
         ImGui::SliderFloat("Rotation Speed", &rotationSpeed, 0.0f, 3.0f);
+        ImGui::SliderFloat("Alpha", &sphereAlpha, 0.0f, 1.0f);
         ImGui::Checkbox("Wireframe", &showWireframe);
 #ifdef CUDA_ENABLED
         ImGui::Separator();
@@ -484,6 +502,7 @@ int main(int argc, char** argv) {
         ImGui::Text("Scene");
         ImGui::Checkbox("Ground", &showGround);
         ImGui::Checkbox("Shadow", &showShadow);
+        ImGui::SliderFloat("Shadow Intensity", &shadowIntensity, 0.0f, 2.0f);
         ImGui::Text("Camera");
         ImGui::Text("Distance: %.2f", camera.distance());
         ImGui::End();

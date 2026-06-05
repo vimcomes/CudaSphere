@@ -8,6 +8,8 @@ uniform float uSphereRadius;
 uniform vec3 uShadowColor;
 uniform float uShadowAlpha;
 uniform float uSoftness;
+uniform float uSphereOpacity;
+uniform float uShadowIntensity;
 
 void main() {
     vec3 L = uLightPos;
@@ -35,5 +37,6 @@ void main() {
         }
     }
 
-    FragColor = vec4(uShadowColor, shadow * uShadowAlpha);
+    float alpha = shadow * uShadowAlpha * uShadowIntensity * (1.0 - uSphereOpacity * 0.7);
+    FragColor = vec4(uShadowColor, alpha);
 }
