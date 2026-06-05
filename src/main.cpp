@@ -269,17 +269,22 @@ int main(int argc, char** argv) {
     input.bindKey(SDLK_ESCAPE, [&]() { SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q); });
     input.bindScroll([&](float dy) { camera.zoom(-dy * 0.5f); });
     input.bindDropFile([&](const std::string& path) {
+        std::cout << "Drop file: " << path << std::endl;
 #ifdef CUDA_ENABLED
         HostImage img = load_image_rgba(path);
         if (img.valid()) {
             upload_input_image(cudaTex, img.pixels.data(), img.width, img.height);
-            std::cout << "Dropped -> CUDA: " << path << " (" << img.width << "x" << img.height << ")" << std::endl;
+            std::cout << "Loaded -> CUDA: " << img.width << "x" << img.height << std::endl;
+        } else {
+            std::cerr << "Failed to load dropped image" << std::endl;
         }
 #else
         GLuint newTex = load_texture(path);
         if (newTex) {
             glDeleteTextures(1, &texture);
             texture = newTex;
+        } else {
+            std::cerr << "Failed to load dropped image" << std::endl;
         }
 #endif
     });

@@ -28,7 +28,6 @@ option(IMGUI_ENABLED "Build with ImGui debug overlay" ON)
 find_package(OpenGL REQUIRED)
 find_package(SDL2 REQUIRED)
 find_package(GLEW REQUIRED)
-find_package(PNG REQUIRED)
 find_package(glm REQUIRED)
 
 # --------------------- ImGui (FetchContent) ---------------------
@@ -81,7 +80,6 @@ add_executable(cuda_sphere ${SOURCES})
 target_include_directories(cuda_sphere PRIVATE
     ${SDL2_INCLUDE_DIRS}
     ${GLEW_INCLUDE_DIRS}
-    ${PNG_INCLUDE_DIR}
     ${GLM_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
@@ -91,7 +89,6 @@ target_link_libraries(cuda_sphere PRIVATE
     OpenGL::GL
     SDL2::SDL2
     GLEW::GLEW
-    PNG::PNG
     glm::glm
 )
 

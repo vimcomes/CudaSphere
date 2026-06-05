@@ -29,7 +29,6 @@ struct CudaInteropTexture {
 };
 
 HostImage load_image_rgba(const std::string& path);
-HostImage make_checker_fallback(int width = 256, int height = 256);
 
 CudaTexture create_cuda_texture(const HostImage& img);
 void destroy_cuda_texture(CudaTexture& tex);

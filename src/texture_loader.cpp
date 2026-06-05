@@ -7,144 +7,24 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <iostream>
-#include <limits>
-#include <png.h>
 #include <string>
 
-HostImage make_checker_fallback(int width, int height) {
-    HostImage img;
-    img.width = width;
-    img.height = height;
-    img.channels = 4;
-    img.pixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
-
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const bool checker = ((x / 32) + (y / 32)) % 2 == 0;
-            const unsigned char c = checker ? 220 : 60;
-            const unsigned char r = static_cast<unsigned char>((static_cast<float>(x) / width) * 255.0f);
-            const unsigned char g = static_cast<unsigned char>((static_cast<float>(y) / height) * 255.0f);
-            const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4;
-            img.pixels[idx + 0] = static_cast<unsigned char>((c + r) / 2);
-            img.pixels[idx + 1] = static_cast<unsigned char>((c + g) / 2);
-            img.pixels[idx + 2] = c;
-            img.pixels[idx + 3] = 255;
-        }
-    }
-    return img;
-}
-
-static bool load_ppm(const std::string& path, HostImage& img) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return false;
-    }
-
-    auto read_next_int = [&](int& out) -> bool {
-        std::string token;
-        while (file >> token) {
-            if (!token.empty() && token[0] == '#') {
-                file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                continue;
-            }
-            out = std::stoi(token);
-            return true;
-        }
-        return false;
-    };
-
-    std::string magic;
-    file >> magic;
-    if (magic != "P6") {
-        return false;
-    }
-
-    int w = 0, h = 0, maxVal = 0;
-    if (!read_next_int(w) || !read_next_int(h) || !read_next_int(maxVal)) {
-        return false;
-    }
-    file.get();
-
-    if (w <= 0 || h <= 0 || maxVal <= 0 || maxVal > 255) {
-        return false;
-    }
-
-    std::vector<unsigned char> rgb(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
-    file.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
-    if (!file) {
-        return false;
-    }
-
-    img.width = w;
-    img.height = h;
-    img.channels = 4;
-    img.pixels.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-    for (int i = 0; i < w * h; ++i) {
-        img.pixels[i * 4 + 0] = rgb[i * 3 + 0];
-        img.pixels[i * 4 + 1] = rgb[i * 3 + 1];
-        img.pixels[i * 4 + 2] = rgb[i * 3 + 2];
-        img.pixels[i * 4 + 3] = 255;
-    }
-    return true;
-}
+#include "stb_image.h"
 
 HostImage load_image_rgba(const std::string& path) {
     HostImage img;
-    auto load_png = [&](const std::string& filename, HostImage& out) -> bool {
-        FILE* fp = fopen(filename.c_str(), "rb");
-        if (!fp) return false;
-
-        png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-        if (!png_ptr) { fclose(fp); return false; }
-        png_infop info_ptr = png_create_info_struct(png_ptr);
-        if (!info_ptr) { png_destroy_read_struct(&png_ptr, nullptr, nullptr); fclose(fp); return false; }
-        if (setjmp(png_jmpbuf(png_ptr))) {
-            png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
-            fclose(fp);
-            return false;
-        }
-
-        png_init_io(png_ptr, fp);
-        png_read_info(png_ptr, info_ptr);
-
-        png_uint_32 w, h;
-        int bit_depth, color_type;
-        png_get_IHDR(png_ptr, info_ptr, &w, &h, &bit_depth, &color_type, nullptr, nullptr, nullptr);
-
-        if (bit_depth == 16) png_set_strip_16(png_ptr);
-        if (color_type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png_ptr);
-        if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) png_set_expand_gray_1_2_4_to_8(png_ptr);
-        if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png_ptr);
-
-        png_set_filler(png_ptr, 0xFF, PNG_FILLER_AFTER);
-        png_set_gray_to_rgb(png_ptr);
-
-        png_read_update_info(png_ptr, info_ptr);
-
-        out.width = static_cast<int>(w);
-        out.height = static_cast<int>(h);
-        out.channels = 4;
-        out.pixels.resize(static_cast<size_t>(out.width) * static_cast<size_t>(out.height) * 4);
-
-        std::vector<png_bytep> row_pointers(out.height);
-        for (int y = 0; y < out.height; ++y) {
-            row_pointers[y] = reinterpret_cast<png_bytep>(out.pixels.data() + static_cast<size_t>(y) * out.width * 4);
-        }
-
-        png_read_image(png_ptr, row_pointers.data());
-        png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
-        fclose(fp);
-        return true;
-    };
-
-    if (load_png(path, img)) {
-        return img;
-    }
-
-    if (!load_ppm(path, img)) {
-        std::cerr << "Failed to load image: " << path << std::endl;
+    int w, h, n;
+    stbi_set_flip_vertically_on_load(1);
+    unsigned char* data = stbi_load(path.c_str(), &w, &h, &n, 4);
+    if (data) {
+        img.width = w;
+        img.height = h;
+        img.channels = 4;
+        img.pixels.assign(data, data + static_cast<size_t>(w) * h * 4);
+        stbi_image_free(data);
+    } else {
+        std::cerr << "Failed to load image: " << path << " (" << stbi_failure_reason() << ")" << std::endl;
     }
     return img;
 }
