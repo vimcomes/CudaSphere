@@ -1,5 +1,9 @@
+// IMPORTANT: GL/glew.h must be included before any GL-related headers
+#include <GL/glew.h>
 #include "cuda_utils.hpp"
 #include "texture_loader.hpp"
+
+#include <cuda_gl_interop.h>
 
 #include <fstream>
 #include <iostream>
@@ -59,7 +63,7 @@ static bool load_ppm(const std::string& path, HostImage& img) {
     if (!read_next_int(w) || !read_next_int(h) || !read_next_int(maxVal)) {
         return false;
     }
-    file.get();  // consume single whitespace char after header
+    file.get();
 
     if (w <= 0 || h <= 0 || maxVal <= 0 || maxVal > 255) {
         return false;
@@ -86,7 +90,6 @@ static bool load_ppm(const std::string& path, HostImage& img) {
 
 HostImage load_image_rgba(const std::string& path) {
     HostImage img;
-    // Try PNG first
     auto load_png = [&](const std::string& filename, HostImage& out) -> bool {
         FILE* fp = fopen(filename.c_str(), "rb");
         if (!fp) return false;
@@ -113,7 +116,6 @@ HostImage load_image_rgba(const std::string& path) {
         if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) png_set_expand_gray_1_2_4_to_8(png_ptr);
         if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png_ptr);
 
-        // Ensure RGBA8 output
         png_set_filler(png_ptr, 0xFF, PNG_FILLER_AFTER);
         png_set_gray_to_rgb(png_ptr);
 
@@ -139,7 +141,6 @@ HostImage load_image_rgba(const std::string& path) {
         return img;
     }
 
-    // Fallback for strict P6 PPM if PNG fails
     if (!load_ppm(path, img)) {
         std::cerr << "Failed to load image: " << path << std::endl;
     }
@@ -157,12 +158,12 @@ CudaTexture create_cuda_texture(const HostImage& img) {
 
     const size_t pitch = static_cast<size_t>(img.width) * sizeof(uchar4);
     checkCuda(cudaMemcpy2DToArray(tex.array,
-                                  0, 0,
-                                  img.pixels.data(),
-                                  pitch,
-                                  pitch,
-                                  img.height,
-                                  cudaMemcpyHostToDevice),
+                                   0, 0,
+                                   img.pixels.data(),
+                                   pitch,
+                                   pitch,
+                                   img.height,
+                                   cudaMemcpyHostToDevice),
               "cudaMemcpy2DToArray failed");
 
     cudaResourceDesc resDesc{};
@@ -170,7 +171,7 @@ CudaTexture create_cuda_texture(const HostImage& img) {
     resDesc.res.array.array = tex.array;
 
     cudaTextureDesc texDesc{};
-    texDesc.addressMode[0] = cudaAddressModeWrap; // allow tiling
+    texDesc.addressMode[0] = cudaAddressModeWrap;
     texDesc.addressMode[1] = cudaAddressModeWrap;
     texDesc.filterMode = cudaFilterModeLinear;
     texDesc.readMode = cudaReadModeNormalizedFloat;
@@ -189,4 +190,67 @@ void destroy_cuda_texture(CudaTexture& tex) {
         cudaFreeArray(tex.array);
         tex.array = nullptr;
     }
+}
+
+extern "C" void launch_generate_texture(uchar4* d_pixels, int w, int h, float time);
+
+CudaInteropTexture create_interop_texture(int width, int height) {
+    CudaInteropTexture tex;
+    tex.width = width;
+    tex.height = height;
+
+    glGenTextures(1, &tex.glTex);
+    glBindTexture(GL_TEXTURE_2D, tex.glTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    glGenBuffers(1, &tex.pbo);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tex.pbo);
+    glBufferData(GL_PIXEL_UNPACK_BUFFER, static_cast<GLsizeiptr>(width) * height * 4, nullptr, GL_DYNAMIC_DRAW);
+
+    cudaGraphicsResource_t cudaRes = nullptr;
+    checkCuda(cudaGraphicsGLRegisterBuffer(&cudaRes, tex.pbo, cudaGraphicsMapFlagsWriteDiscard),
+              "cudaGraphicsGLRegisterBuffer failed");
+    tex.cudaRes = cudaRes;
+
+    checkCuda(cudaGraphicsMapResources(1, &cudaRes, 0), "cudaGraphicsMapResources failed");
+    size_t numBytes;
+    uchar4* d_pixels = nullptr;
+    checkCuda(cudaGraphicsResourceGetMappedPointer(reinterpret_cast<void**>(&d_pixels), &numBytes, cudaRes),
+              "cudaGraphicsResourceGetMappedPointer failed");
+    tex.d_pixels = d_pixels;
+
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    return tex;
+}
+
+void destroy_interop_texture(CudaInteropTexture& tex) {
+    auto cudaRes = static_cast<cudaGraphicsResource_t>(tex.cudaRes);
+    if (cudaRes) {
+        cudaGraphicsUnmapResources(1, &cudaRes, 0);
+        cudaGraphicsUnregisterResource(cudaRes);
+        tex.cudaRes = nullptr;
+        tex.d_pixels = nullptr;
+    }
+    if (tex.pbo) {
+        glDeleteBuffers(1, &tex.pbo);
+        tex.pbo = 0;
+    }
+    if (tex.glTex) {
+        glDeleteTextures(1, &tex.glTex);
+        tex.glTex = 0;
+    }
+}
+
+void update_interop_texture(CudaInteropTexture& tex, float time) {
+    auto d_pixels = static_cast<uchar4*>(tex.d_pixels);
+    launch_generate_texture(d_pixels, tex.width, tex.height, time);
+
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tex.pbo);
+    glBindTexture(GL_TEXTURE_2D, tex.glTex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex.width, tex.height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 }

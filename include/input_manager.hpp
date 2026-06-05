@@ -11,11 +11,13 @@ public:
     using MouseMoveCallback = std::function<void(int dx, int dy)>;
     using ScrollCallback = std::function<void(float dy)>;
     using DropFileCallback = std::function<void(const std::string& path)>;
+    using EventCallback = std::function<void(const SDL_Event&)>;
 
     void bindKey(SDL_Keycode key, KeyCallback cb);
     void bindMouseMove(MouseMoveCallback cb);
     void bindScroll(ScrollCallback cb);
     void bindDropFile(DropFileCallback cb);
+    void bindEvent(EventCallback cb);
 
     void processEvents(bool& running);
 
@@ -31,6 +33,7 @@ private:
     MouseMoveCallback mouseMoveCb_;
     ScrollCallback scrollCb_;
     DropFileCallback dropFileCb_;
+    EventCallback eventCb_;
 
     const Uint8* keyboardState_ = nullptr;
     Uint32 mouseState_ = 0;

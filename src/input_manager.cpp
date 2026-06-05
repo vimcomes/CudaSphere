@@ -16,6 +16,10 @@ void InputManager::bindDropFile(DropFileCallback cb) {
     dropFileCb_ = std::move(cb);
 }
 
+void InputManager::bindEvent(EventCallback cb) {
+    eventCb_ = std::move(cb);
+}
+
 void InputManager::processEvents(bool& running) {
     keyboardState_ = SDL_GetKeyboardState(nullptr);
     mouseState_ = SDL_GetMouseState(&mouseX_, &mouseY_);
@@ -24,6 +28,9 @@ void InputManager::processEvents(bool& running) {
 
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        if (eventCb_)
+            eventCb_(e);
+
         if (e.type == SDL_QUIT) {
             running = false;
         }

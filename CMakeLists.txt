@@ -1,18 +1,27 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(CudaSphere LANGUAGES CXX)
+option(CUDA_ENABLED "Build with CUDA support" ON)
+
+if(CUDA_ENABLED)
+    project(CudaSphere LANGUAGES CXX CUDA)
+    set(CMAKE_CUDA_STANDARD 17)
+    set(CMAKE_CUDA_ARCHITECTURES 89)
+else()
+    project(CudaSphere LANGUAGES CXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # --------------------- Warnings & Sanitizers ---------------------
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wpedantic -Werror=return-type")
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fsanitize=address,undefined -g3 -O1")
+if(NOT CUDA_ENABLED)
+    set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fsanitize=address,undefined -g3 -O1")
+    set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address,undefined")
+endif()
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG -march=native")
-set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address,undefined")
 
 # --------------------- Options ---------------------
-option(CUDA_ENABLED "Build with CUDA support" OFF)
 option(IMGUI_ENABLED "Build with ImGui debug overlay" ON)
 
 # --------------------- Dependencies ---------------------
@@ -50,12 +59,6 @@ if(IMGUI_ENABLED)
     add_compile_definitions(IMGUI_ENABLED)
 endif()
 
-# --------------------- CUDA ---------------------
-if(CUDA_ENABLED)
-    enable_language(CUDA)
-    find_package(CUDA REQUIRED)
-endif()
-
 # --------------------- Sources ---------------------
 set(SOURCES
     src/main.cpp
@@ -66,6 +69,13 @@ set(SOURCES
     src/input_manager.cpp
 )
 
+if(CUDA_ENABLED)
+    list(APPEND SOURCES
+        src/texture_loader.cpp
+        cuda/kernel.cu
+    )
+endif()
+
 add_executable(cuda_sphere ${SOURCES})
 
 target_include_directories(cuda_sphere PRIVATE
@@ -74,6 +84,7 @@ target_include_directories(cuda_sphere PRIVATE
     ${PNG_INCLUDE_DIR}
     ${GLM_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
 )
 
 target_link_libraries(cuda_sphere PRIVATE
@@ -90,11 +101,9 @@ if(IMGUI_ENABLED)
 endif()
 
 if(CUDA_ENABLED)
-    target_sources(cuda_sphere PRIVATE
-        src/texture_loader.cpp
-    )
-    target_include_directories(cuda_sphere PRIVATE ${CUDA_INCLUDE_DIRS})
-    target_link_libraries(cuda_sphere PRIVATE ${CUDA_LIBRARIES})
+    target_compile_definitions(cuda_sphere PRIVATE CUDA_ENABLED)
+    target_include_directories(cuda_sphere PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
+    target_link_libraries(cuda_sphere PRIVATE cudart_static)
 endif()
 
 # Working directory set to CMAKE_SOURCE_DIR so shaders/ and texture paths resolve

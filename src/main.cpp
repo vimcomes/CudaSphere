@@ -25,6 +25,10 @@
 #include "sphere_mesh.hpp"
 #include "stb_image.h"
 
+#ifdef CUDA_ENABLED
+#include "texture_loader.hpp"
+#endif
+
 static std::string read_file(const std::string& path) {
     std::ifstream f(path);
     if (!f) {
@@ -174,8 +178,17 @@ int main(int argc, char** argv) {
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, texcoord)));
     glEnableVertexAttribArray(2);
 
+    GLuint texture = 0;
+
+#ifdef CUDA_ENABLED
+    const int texW = 1024, texH = 1024;
+    CudaInteropTexture cudaTex = create_interop_texture(texW, texH);
+    texture = cudaTex.glTex;
+    std::cout << "CUDA procedural texture: " << texW << "x" << texH << std::endl;
+#else
     std::string texturePath = (argc > 1) ? argv[1] : "texture.png";
-    GLuint texture = load_texture(texturePath);
+    texture = load_texture(texturePath);
+#endif
 
     // ---------- Shaders ----------
     std::string sphereVS = read_file("shaders/sphere.vert");
@@ -272,6 +285,7 @@ int main(int argc, char** argv) {
     ImGui::StyleColorsDark();
     ImGui_ImplSDL2_InitForOpenGL(window, glctx);
     ImGui_ImplOpenGL3_Init("#version 330 core");
+    input.bindEvent([](const SDL_Event& e) { ImGui_ImplSDL2_ProcessEvent(&e); });
 #endif
 
     // ---------- Main Loop ----------
@@ -374,6 +388,10 @@ int main(int argc, char** argv) {
             check_gl("shadow pass");
         }
 
+#ifdef CUDA_ENABLED
+        update_interop_texture(cudaTex, elapsed);
+#endif
+
         // --- Sphere ---
         sphereShader.use();
         sphereShader.setMat4("uModel", glm::value_ptr(model));
@@ -457,6 +475,11 @@ int main(int argc, char** argv) {
         ImGui::Text("Sphere");
         ImGui::SliderFloat("Rotation Speed", &rotationSpeed, 0.0f, 3.0f);
         ImGui::Checkbox("Wireframe", &showWireframe);
+#ifdef CUDA_ENABLED
+        ImGui::Separator();
+        ImGui::Text("CUDA");
+        ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), "Procedural texture (GPU)");
+#endif
         ImGui::Separator();
         ImGui::Text("Scene");
         ImGui::Checkbox("Ground", &showGround);
@@ -509,7 +532,12 @@ int main(int argc, char** argv) {
     glDeleteBuffers(1, &groundEbo);
     glDeleteBuffers(1, &groundVbo);
     glDeleteVertexArrays(1, &groundVao);
+
+#ifdef CUDA_ENABLED
+    destroy_interop_texture(cudaTex);
+#else
     glDeleteTextures(1, &texture);
+#endif
 
 #ifdef IMGUI_ENABLED
     ImGui_ImplOpenGL3_Shutdown();
