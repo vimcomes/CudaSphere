@@ -223,10 +223,10 @@ int main(int argc, char** argv) {
 
     // Ground plane VAO (large quad at y = groundY)
     static const float groundVerts[] = {
-        -3.0f, -1.15f, -3.0f,
-         3.0f, -1.15f, -3.0f,
-         3.0f, -1.15f,  3.0f,
-        -3.0f, -1.15f,  3.0f
+        -4.0f, -1.3f, -4.0f,
+         4.0f, -1.3f, -4.0f,
+         4.0f, -1.3f,  4.0f,
+        -4.0f, -1.3f,  4.0f
     };
     static const unsigned int groundIndices[] = { 0, 1, 2, 0, 2, 3 };
     GLuint groundVao = 0, groundVbo = 0, groundEbo = 0;
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
     bool showWireframe = false;
     bool showShadow = true;
     bool showGround = true;
-    float groundY = -1.15f;
+    float groundY = -1.3f;
     input.bindKey(SDLK_g, [&]() { showGround = !showGround; });
     input.bindKey(SDLK_w, [&]() { showWireframe = !showWireframe; });
     input.bindKey(SDLK_s, [&]() { showShadow = !showShadow; });
@@ -335,8 +335,22 @@ int main(int argc, char** argv) {
         glClearColor(bgColor.r, bgColor.g, bgColor.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // --- Shadow pass ---
-        if (showShadow && light.position.y > groundY) {
+        // --- Ground plane ---
+        if (showGround) {
+            groundShader.use();
+            groundShader.setMat4("uView", glm::value_ptr(view));
+            groundShader.setMat4("uProj", glm::value_ptr(proj));
+            groundShader.setVec3("uColor1", 0.22f, 0.25f, 0.28f);
+            groundShader.setVec3("uColor2", 0.15f, 0.17f, 0.20f);
+            groundShader.setFloat("uGridSize", 0.5f);
+            glBindVertexArray(groundVao);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+            check_gl("ground plane");
+        }
+
+        // --- Shadow pass (ray-traced on ground plane) ---
+        if (showShadow && showGround && light.position.y > groundY) {
+            glDisable(GL_DEPTH_TEST);
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
@@ -345,27 +359,19 @@ int main(int argc, char** argv) {
             shadowShader.setMat4("uView", glm::value_ptr(view));
             shadowShader.setMat4("uProj", glm::value_ptr(proj));
             shadowShader.setVec3("uLightPos", light.position.x, light.position.y, light.position.z);
-            shadowShader.setFloat("uGroundY", groundY);
+            shadowShader.setVec3("uSpherePos", 0.0f, 0.0f, 0.0f);
+            shadowShader.setFloat("uSphereRadius", 1.0f);
             shadowShader.setVec3("uShadowColor", 0.0f, 0.0f, 0.0f);
-            shadowShader.setFloat("uShadowAlpha", 0.35f);
+            shadowShader.setFloat("uShadowAlpha", 0.5f);
+            shadowShader.setFloat("uSoftness", 1.5f);
 
-            glBindVertexArray(vao);
-            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
+            glBindVertexArray(groundVao);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
+            glEnable(GL_DEPTH_TEST);
             check_gl("shadow pass");
-        }
-
-        // --- Ground plane ---
-        if (showGround) {
-            groundShader.use();
-            groundShader.setMat4("uView", glm::value_ptr(view));
-            groundShader.setMat4("uProj", glm::value_ptr(proj));
-            groundShader.setVec3("uColor", 0.2f, 0.22f, 0.25f);
-            glBindVertexArray(groundVao);
-            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
-            check_gl("ground plane");
         }
 
         // --- Sphere ---
@@ -466,7 +472,7 @@ int main(int argc, char** argv) {
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-        ImGui::Text("LMB: move light  |  RMB: orbit camera  |  Scroll: zoom  |  Drag image: change texture  |  Esc: exit");
+        ImGui::Text("LMB: move light  |  RMB: orbit  |  Scroll: zoom  |  [G]round  |  [W]ireframe  |  [S]hadow  |  Drag image: texture  |  Esc: exit");
         ImGui::End();
         ImGui::PopStyleColor();
 
