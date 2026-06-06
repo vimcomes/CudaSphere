@@ -7,6 +7,7 @@ cmake-build-*/
 *.ppm
 *.png
 *.log
+!1.png
 .idea/
 .DS_Store
 imgui.ini
